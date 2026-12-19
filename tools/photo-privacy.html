@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Photo Privacy Tool</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../style.css">
+  <style>
+    .tool { max-width: 980px; margin: 0 auto; padding: 40px 5%; }
+    .step { background: var(--white); border: 1px solid var(--pink-soft); border-radius: var(--radius); padding: 24px; margin-bottom: 22px; box-shadow: var(--shadow); }
+    .step h2 { font-size: 1.3rem; margin-bottom: 8px; }
+    .step p, .step li { color: var(--muted); font-size: 0.95rem; }
+    #stage { position: relative; display: inline-block; max-width: 100%; margin-top: 14px; cursor: crosshair; user-select: none; }
+    #view { max-width: 100%; display: block; border-radius: 8px; border: 1px solid var(--pink-soft); }
+    .box { position: absolute; border: 2px dashed var(--pink-deep); background: rgba(232, 160, 182, 0.18); pointer-events: none; }
+    label { display: block; font-weight: 500; margin: 12px 0 4px; }
+    input[type=text], input[type=password] { width: 100%; max-width: 360px; padding: 10px 14px; border: 1px solid var(--pink); border-radius: 10px; font-family: inherit; }
+    button.btn { cursor: pointer; font-family: inherit; }
+    button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    textarea { width: 100%; height: 90px; font-family: Consolas, monospace; font-size: 0.85rem; padding: 10px; border: 1px solid var(--pink); border-radius: 10px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .note { background: var(--blush); padding: 12px 16px; border-radius: 10px; font-size: 0.9rem; color: var(--text); margin-top: 12px; }
+  </style>
+</head>
+<body>
+<div class="tool">
+  <div class="section-title"><h2>Photo Privacy Tool</h2><p>Blur student faces and names, and lock the original with your password. Everything happens on your computer; nothing is uploaded.</p></div>
+
+  <div class="step">
+    <h2>1. Choose a photo</h2>
+    <input type="file" id="file" accept="image/*">
+  </div>
+
+  <div class="step">
+    <h2>2. Drag boxes over faces and names</h2>
+    <p>Click and drag on the photo to draw a box. Draw as many as you need.</p>
+    <div class="row">
+      <label for="strength" style="margin:0">Blur strength:</label>
+      <input type="range" id="strength" min="2" max="20" value="6">
+      <span id="strengthVal">6 (light)</span>
+      <button class="btn btn-outline" id="undo" style="margin:0">Undo last box</button>
+      <button class="btn btn-outline" id="clear" style="margin:0">Clear all</button>
+      <button class="btn btn-outline" id="toggle" style="margin:0">Show original</button>
+    </div>
+    <div id="stage"><canvas id="view"></canvas></div>
+  </div>
+
+  <div class="step">
+    <h2>3. Name and password</h2>
+    <label for="name">File name (lowercase, use dashes, no spaces)</label>
+    <input type="text" id="name" placeholder="esl-kids-class-3">
+    <label for="pw">Your owner password (the same one every time)</label>
+    <input type="password" id="pw">
+    <label for="pw2">Type the password again</label>
+    <input type="password" id="pw2">
+  </div>
+
+  <div class="step">
+    <h2>4. Download both files</h2>
+    <div class="row">
+      <button class="btn btn-primary" id="dlBlur" disabled>Download blurred photo (.jpg)</button>
+      <button class="btn btn-outline" id="dlLock" disabled>Download locked original (.enc)</button>
+    </div>
+    <p id="status" style="margin-top:10px"></p>
+    <div class="note">
+      <strong>Then on GitHub:</strong>
+      <ol style="margin:6px 0 0 20px">
+        <li>Upload the <strong>.jpg</strong> to the folder <code>assets/samples</code></li>
+        <li>Upload the <strong>.enc</strong> to the folder <code>assets/private</code></li>
+        <li>Copy the line below and paste it inside the gallery in <code>esl.html</code> (next to the other <code>&lt;figure&gt;</code> lines). Change the caption text.</li>
+      </ol>
+    </div>
+    <label for="snippet">Line to paste into the page:</label>
+    <textarea id="snippet" readonly></textarea>
+  </div>
+
+  <div class="step">
+    <h2>Lock several originals at once (no blurring)</h2>
+    <p>Use this to lock photos that already have a blurred version on the site, or to re-lock everything with a new password.
+       Choose the <strong>clear originals</strong> (from <code>portfolio-private\originals</code>). Each file gets a matching <code>.enc</code>.
+       Upload them all to <code>assets/private</code>.</p>
+    <label for="batchFiles">Original photos</label>
+    <input type="file" id="batchFiles" accept="image/*" multiple>
+    <label for="bpw">Owner password</label>
+    <input type="password" id="bpw">
+    <label for="bpw2">Type the password again</label>
+    <input type="password" id="bpw2">
+    <div class="row"><button class="btn btn-primary" id="batchGo">Lock and download all</button></div>
+    <p id="batchStatus" style="margin-top:10px"></p>
+    <div class="note">If your browser asks "Download multiple files?", click <strong>Allow</strong>.</div>
+  </div>
+</div>
+
+<script>
+var original = null, boxes = [], showOriginal = false;
+var view = document.getElementById("view"), ctx = view.getContext("2d");
+var stage = document.getElementById("stage");
+var strength = document.getElementById("strength");
+
+document.getElementById("file").addEventListener("change", function (e) {
+  var f = e.target.files[0]; if (!f) return;
+  var img = new Image();
+  img.onload = function () {
+    original = img; boxes = []; clearBoxes();
+    view.width = img.naturalWidth; view.height = img.naturalHeight;
+    var base = f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    document.getElementById("name").value = base;
+    render(); updateButtons();
+  };
+  img.src = URL.createObjectURL(f);
+});
+
+function blurredCanvas() {
+  var c = document.createElement("canvas");
+  c.width = original.naturalWidth; c.height = original.naturalHeight;
+  var x = c.getContext("2d");
+  x.drawImage(original, 0, 0);
+  var r = Number(strength.value);
+  boxes.forEach(function (b) {
+    x.save(); x.beginPath(); x.rect(b.x, b.y, b.w, b.h); x.clip();
+    x.filter = "blur(" + r + "px)"; x.drawImage(original, 0, 0); x.restore();
+  });
+  return c;
+}
+
+function render() {
+  if (!original) return;
+  ctx.clearRect(0, 0, view.width, view.height);
+  ctx.drawImage(showOriginal ? original : blurredCanvas(), 0, 0);
+}
+
+function scale() { return view.width / view.getBoundingClientRect().width; }
+function clearBoxes() { stage.querySelectorAll(".box").forEach(function (b) { b.remove(); }); }
+function drawBoxes() {
+  clearBoxes(); var s = scale();
+  boxes.forEach(function (b) {
+    var d = document.createElement("div"); d.className = "box";
+    d.style.left = b.x / s + "px"; d.style.top = b.y / s + "px"; d.style.width = b.w / s + "px"; d.style.height = b.h / s + "px";
+    stage.appendChild(d);
+  });
+}
+
+var start = null, temp = null;
+view.addEventListener("pointerdown", function (e) {
+  if (!original) return;
+  var r = view.getBoundingClientRect(); start = { x: e.clientX - r.left, y: e.clientY - r.top };
+  temp = document.createElement("div"); temp.className = "box"; stage.appendChild(temp);
+  view.setPointerCapture(e.pointerId);
+});
+view.addEventListener("pointermove", function (e) {
+  if (!start) return;
+  var r = view.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  temp.style.left = Math.min(x, start.x) + "px"; temp.style.top = Math.min(y, start.y) + "px";
+  temp.style.width = Math.abs(x - start.x) + "px"; temp.style.height = Math.abs(y - start.y) + "px";
+});
+view.addEventListener("pointerup", function (e) {
+  if (!start) return;
+  var r = view.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = scale();
+  var b = { x: Math.min(x, start.x) * s, y: Math.min(y, start.y) * s, w: Math.abs(x - start.x) * s, h: Math.abs(y - start.y) * s };
+  start = null; temp.remove();
+  if (b.w > 5 && b.h > 5) boxes.push(b);
+  render(); drawBoxes();
+});
+window.addEventListener("resize", drawBoxes);
+
+strength.addEventListener("input", function () {
+  var v = Number(strength.value);
+  document.getElementById("strengthVal").textContent = v + (v <= 7 ? " (light)" : v <= 12 ? " (medium)" : " (strong)");
+  render();
+});
+document.getElementById("undo").onclick = function () { boxes.pop(); render(); drawBoxes(); };
+document.getElementById("clear").onclick = function () { boxes = []; render(); drawBoxes(); };
+document.getElementById("toggle").onclick = function () {
+  showOriginal = !showOriginal; this.textContent = showOriginal ? "Show blurred" : "Show original"; render();
+};
+
+["name", "pw", "pw2"].forEach(function (id) { document.getElementById(id).addEventListener("input", updateButtons); });
+function fileName() { return document.getElementById("name").value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-"); }
+function updateButtons() {
+  var ok = original && fileName();
+  var pw = document.getElementById("pw").value, pw2 = document.getElementById("pw2").value;
+  document.getElementById("dlBlur").disabled = !ok;
+  document.getElementById("dlLock").disabled = !(ok && pw && pw === pw2);
+  document.getElementById("status").textContent = pw && pw2 && pw !== pw2 ? "The two passwords don't match." : "";
+  if (ok) {
+    var n = fileName();
+    document.getElementById("snippet").value =
+      '<figure><img src="assets/samples/' + n + '.jpg" data-private="assets/private/' + n + '.enc" alt="Online class" loading="lazy"><figcaption>Write your caption here</figcaption></figure>';
+  }
+}
+
+function download(blob, name) {
+  var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+}
+function toJpeg(canvas) { return new Promise(function (res) { canvas.toBlob(res, "image/jpeg", 0.88); }); }
+
+document.getElementById("dlBlur").onclick = async function () {
+  download(await toJpeg(blurredCanvas()), fileName() + ".jpg");
+};
+
+// Same format the website uses to unlock: "PFE1" | salt(16) | iv(16) | AES-256-CBC data
+async function lockBytes(data, password) {
+  var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(16));
+  var baseKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  var key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: 150000, hash: "SHA-256" }, baseKey, { name: "AES-CBC", length: 256 }, false, ["encrypt"]);
+  var enc = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv: iv }, key, data));
+  var out = new Uint8Array(36 + enc.length);
+  out.set([80, 70, 69, 49]); out.set(salt, 4); out.set(iv, 20); out.set(enc, 36);
+  return new Blob([out]);
+}
+
+// Turn any image into JPEG bytes (the website shows unlocked photos as JPEG)
+function imageToJpegBytes(img) {
+  var c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  c.getContext("2d").drawImage(img, 0, 0);
+  return toJpeg(c).then(function (b) { return b.arrayBuffer(); }).then(function (a) { return new Uint8Array(a); });
+}
+
+document.getElementById("dlLock").onclick = async function () {
+  var status = document.getElementById("status"); status.textContent = "Locking…";
+  var data = await imageToJpegBytes(original);
+  download(await lockBytes(data, document.getElementById("pw").value), fileName() + ".enc");
+  status.textContent = "Done! Both files are in your Downloads folder.";
+};
+
+document.getElementById("batchGo").onclick = async function () {
+  var files = document.getElementById("batchFiles").files;
+  var pw = document.getElementById("bpw").value, st = document.getElementById("batchStatus");
+  if (!files.length) { st.textContent = "Choose at least one photo."; return; }
+  if (!pw || pw !== document.getElementById("bpw2").value) { st.textContent = "Passwords are empty or don't match."; return; }
+  for (var i = 0; i < files.length; i++) {
+    st.textContent = "Locking " + (i + 1) + " of " + files.length + "…";
+    var f = files[i];
+    var data = f.type === "image/jpeg" ? new Uint8Array(await f.arrayBuffer())
+      : await new Promise(function (res) { var im = new Image(); im.onload = function () { res(imageToJpegBytes(im)); }; im.src = URL.createObjectURL(f); });
+    var base = f.name.replace(/\.[^.]+$/, "");
+    download(await lockBytes(data, pw), base + ".enc");
+    await new Promise(function (r) { setTimeout(r, 400); });
+  }
+  st.textContent = "Done! " + files.length + " locked files are in your Downloads folder.";
+};
+</script>
+</body>
+</html>
