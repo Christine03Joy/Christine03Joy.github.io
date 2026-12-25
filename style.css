@@ -668,3 +668,10 @@ nav ul { order: 2; }
   .logo-mark { height: 28px; }
   .theme-toggle { width: 38px; height: 38px; margin-right: 8px; }
 }
+
+/* Call activity reports: larger images so the charts stay readable */
+.gallery.reports figure { flex: 0 0 calc((100% - 24px) / 2); }
+.gallery.reports img { height: auto; background: #0f0d0e; }
+@media (max-width: 760px) { .gallery.reports figure { flex-basis: 100%; } }
+
+.gallery.reports { align-items: flex-start; }
